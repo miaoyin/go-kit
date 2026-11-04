@@ -3,7 +3,7 @@ package eventbus
 import (
 	"context"
 
-	"github.com/miaoyin/go-kit/iface/logger"
+	"github.com/miaoyin/go-kit/labs/logger"
 )
 
 type EventConsumerConfiguration[T any] struct{
@@ -54,7 +54,7 @@ func (l *EventConsumer[T]) Deliver(evt *T) {
 	select {
 	case l.queue <- evt:
 	default:
-		l.config.Logger.Warn("queue is full", "evt", evt)
+		l.config.Logger.Warn("queue is full", logger.Any("evt", evt))
 	}
 }
 
