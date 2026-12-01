@@ -3,8 +3,11 @@ package eventbus
 import (
 	"context"
 
-	"github.com/miaoyin/go-kit/iface/logger"
 )
+
+type logger interface{
+	Warn(s string, kvs ...interface{})
+}
 
 type EventConsumerConfiguration[T any] struct{
 	//线程数
@@ -12,16 +15,16 @@ type EventConsumerConfiguration[T any] struct{
 	//队列大小
 	QueueSize int
 	//日志(可选)
-	Logger logger.Logger
+	Logger logger
 	//事件处理函数
 	OnEvent func(evt *T)
 }
 
-func NewEventConsumerConfiguration[T any]() EventConsumerConfiguration[T]{
+func NewEventConsumerConfiguration[T any](log logger) EventConsumerConfiguration[T]{
 	return EventConsumerConfiguration[T]{
 		WorkerNum: 1,
 		QueueSize: 256,
-		Logger: &logger.NopLogger{},
+		Logger: log,
 	}
 }
 
