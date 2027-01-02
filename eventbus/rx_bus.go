@@ -31,9 +31,13 @@ type RxBus struct {
     nextID      uint64
     closed      bool
     subscribers map[uint64]*rxSubscriber
+    hooks       hookList
 }
 
-var _ EventBus = (*RxBus)(nil)
+var (
+    _ EventBus = (*RxBus)(nil)
+    _ Hookable = (*RxBus)(nil)
+)
 
 func NewRxBus() *RxBus {
     ctx, cancel := context.WithCancel(context.Background())
@@ -44,6 +48,11 @@ func NewRxBus() *RxBus {
     }
 }
 
+// AddHooks 挂载订阅生命周期事件函数
+func (b *RxBus) AddHooks(hooks EventHooks) {
+    b.hooks.add(hooks)
+}
+
 // Subscribe 订阅 topic 或通配 pattern(如 order.*), 返回订阅ID
 // 每个订阅启动独立的消费 goroutine, 回调串行执行, 保证事件顺序
 // 可通过 WithBufferSize 指定该订阅的缓冲大小, 默认 defaultBufSize
@@ -51,10 +60,10 @@ func (b *RxBus) Subscribe(pattern string, fn func(topic string, evt any), opts .
     if fn == nil {
         return 0
     }
+    cfg := resolveSubConfig(opts...)
     id := atomic.AddUint64(&b.nextID, 1)
     ctx, cancel := context.WithCancel(b.ctx)
-    bufSize := resolveSubBufSize(opts...)
-    ch := make(chan rxgo.Item, bufSize)
+    ch := make(chan rxgo.Item, cfg.bufSize)
 
     b.mu.Lock()
     if b.closed {
@@ -69,6 +78,8 @@ func (b *RxBus) Subscribe(pattern string, fn func(topic string, evt any), opts .
         cancel:  cancel,
     }
     b.mu.Unlock()
+
+    b.hooks.emitSubscribe(newSubscriberInfo(id, cfg, fn, pattern))
 
     // FromEventSource 直接消费 ch, 缓冲由 ch 的容量决定, rxgo 不会再套一层缓冲
     obs := rxgo.FromEventSource(ch,
@@ -101,6 +112,7 @@ func (b *RxBus) Unsubscribe(id uint64) {
     b.mu.Unlock()
 
     sub.cancel()
+    b.hooks.emitUnsubscribe(id)
 }
 
 // Publish 向指定 topic 发布事件, 仅投递不创建 goroutine
@@ -133,5 +145,6 @@ func (b *RxBus) Close() {
     b.closed = true
     b.mu.Unlock()
 
+    b.hooks.emitClear()
     b.cancel()
 }

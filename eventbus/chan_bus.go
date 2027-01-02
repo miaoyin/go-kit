@@ -15,6 +15,7 @@ type ChanBus struct {
     dropCounter uint64
     // onDrop 队列满了回调, 可打印日志
     onDrop func(topic string, evt any)
+    hooks  hookList
 }
 
 type chanEvent struct {
@@ -27,7 +28,10 @@ type chanSubscriber struct {
     ch      chan chanEvent
 }
 
-var _ EventBus = (*ChanBus)(nil)
+var (
+    _ EventBus = (*ChanBus)(nil)
+    _ Hookable = (*ChanBus)(nil)
+)
 
 // NewChanBus 创建 ChanBus; onDrop 可空
 func NewChanBus(onDrop func(topic string, evt any)) *ChanBus {
@@ -37,21 +41,29 @@ func NewChanBus(onDrop func(topic string, evt any)) *ChanBus {
     }
 }
 
+// AddHooks 挂载订阅生命周期事件函数
+func (b *ChanBus) AddHooks(hooks EventHooks) {
+    b.hooks.add(hooks)
+}
+
 // Subscribe 订阅 topic 或通配 pattern(如 order.*), 返回订阅ID
 // 可通过 WithBufferSize 指定该订阅的缓冲大小, 默认 defaultBufSize
 func (b *ChanBus) Subscribe(pattern string, fn func(topic string, evt any), opts ...SubscribeOption) uint64 {
     if fn == nil {
         return 0
     }
+    cfg := resolveSubConfig(opts...)
     id := atomic.AddUint64(&b.nextID, 1)
     sub := &chanSubscriber{
         pattern: pattern,
-        ch:      make(chan chanEvent, resolveSubBufSize(opts...)),
+        ch:      make(chan chanEvent, cfg.bufSize),
     }
 
     b.mu.Lock()
     b.subscribers[id] = sub
     b.mu.Unlock()
+
+    b.hooks.emitSubscribe(newSubscriberInfo(id, cfg, fn, pattern))
 
     go func() {
         for e := range sub.ch {
@@ -67,13 +79,15 @@ func (b *ChanBus) Unsubscribe(id uint64) {
         return
     }
     b.mu.Lock()
-    defer b.mu.Unlock()
     sub, ok := b.subscribers[id]
     if !ok {
+        b.mu.Unlock()
         return
     }
     delete(b.subscribers, id)
+    b.mu.Unlock()
     close(sub.ch)
+    b.hooks.emitUnsubscribe(id)
 }
 
 // DropCount 返回因 channel 满而丢弃的事件数
