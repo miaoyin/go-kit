@@ -5,6 +5,7 @@ import (
     "reflect"
     "runtime"
     "sync"
+    "time"
 )
 
 // matchTopic 匹配 topic 与 pattern, 精确相等或 path.Match 通配
@@ -131,6 +132,7 @@ func newSubscriberInfo(id uint64, cfg subscribeConfig, fn func(topic string, evt
         Pattern:    pattern,
         Name:       name,
         BufferSize: cfg.bufSize,
+        CreatedAt:  time.Now(),
         Meta:       cloneMeta(cfg.meta),
     }
 }
